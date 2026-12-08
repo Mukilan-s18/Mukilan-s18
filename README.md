@@ -158,9 +158,9 @@ class Mukilan:
 
 <div align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="./github-metrics/github-contribution-grid-dragon-dark.svg?v=20261209b">
-    <source media="(prefers-color-scheme: light)" srcset="./github-metrics/github-contribution-grid-dragon.svg?v=20261209b">
-    <img alt="GitHub Contribution Dragon" src="./github-metrics/github-contribution-grid-dragon-dark.svg?v=20261209b" />
+    <source media="(prefers-color-scheme: dark)" srcset="./github-metrics/github-contribution-grid-dragon-dark.svg?v=20261209c">
+    <source media="(prefers-color-scheme: light)" srcset="./github-metrics/github-contribution-grid-dragon.svg?v=20261209c">
+    <img alt="GitHub Contribution Dragon" src="./github-metrics/github-contribution-grid-dragon-dark.svg?v=20261209c" />
   </picture>
 </div>
 

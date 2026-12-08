@@ -4,6 +4,10 @@ import re
 import sys
 import xml.etree.ElementTree as ET
 
+# Switch between "winged" (Option 1: Dark-Fantasy Winged Dragon)
+# and "eastern" (Option 2: Eastern / Shenron Celestial Serpent Dragon)
+ACTIVE_STYLE = "eastern"
+
 
 def extract_keyframe_block(svg: str, name: str) -> str:
     marker = f"@keyframes {name}"
@@ -40,7 +44,6 @@ def build_rotation_keyframes(pts, rot_name: str) -> str:
     if len(pts) < 2:
         return f"@keyframes {rot_name}{{0%,100%{{transform:rotate(0deg)}}}}"
 
-    # Collect raw directional segments (skipping zero-distance pauses)
     segments = []
     for i in range(len(pts) - 1):
         t0, x0, y0 = pts[i]
@@ -54,16 +57,14 @@ def build_rotation_keyframes(pts, rot_name: str) -> str:
     if not segments:
         return f"@keyframes {rot_name}{{0%,100%{{transform:rotate(0deg)}}}}"
 
-    # Snap/unfold angles continuously so turns always take the shortest path (+/-90 deg)
     start_angle = segments[0][2]
     cur_angle = start_angle
-    frames = []  # (pct, angle)
+    frames = []
 
     for idx, (t0, t1, target_deg) in enumerate(segments):
         delta = (target_deg - cur_angle + 180) % 360 - 180
         cur_angle += delta
 
-        # Keep straight flight locked onto heading right up until corner approach
         dur = t1 - t0
         turn_in = min(0.08, dur * 0.25)
         hold_end = t1 - min(0.08, dur * 0.25)
@@ -73,7 +74,6 @@ def build_rotation_keyframes(pts, rot_name: str) -> str:
         if hold_end > t_start + 0.02:
             frames.append((round(hold_end, 2), cur_angle))
 
-    # Align 100% seamlessly to start_angle mod 360 so loop wraparound never spins
     wraps = round((cur_angle - start_angle) / 360.0)
     end_angle = start_angle + 360 * wraps
 
@@ -82,7 +82,6 @@ def build_rotation_keyframes(pts, rot_name: str) -> str:
         frames.append((99.7, last_a))
     frames.append((100.0, end_angle))
 
-    # Deduplicate monotonic timestamps
     dedup = {}
     for p, a in frames:
         p_clamped = max(0.0, min(100.0, round(p, 2)))
@@ -110,6 +109,12 @@ DRAGON_DEFS = """<defs id="dragon-defs">
     <stop offset="50%" stop-color="#2f2616"/>
     <stop offset="100%" stop-color="#0d1117"/>
   </linearGradient>
+  <linearGradient id="maneGrad" x1="100%" y1="50%" x2="0%" y2="50%">
+    <stop offset="0%" stop-color="#f7efd2"/>
+    <stop offset="45%" stop-color="#ded39e"/>
+    <stop offset="85%" stop-color="#9b8042"/>
+    <stop offset="100%" stop-color="#544320"/>
+  </linearGradient>
   <linearGradient id="wingMembraneTop" x1="0%" y1="100%" x2="60%" y2="0%">
     <stop offset="0%" stop-color="#544320" stop-opacity="0.96"/>
     <stop offset="65%" stop-color="#261f12" stop-opacity="0.92"/>
@@ -131,34 +136,37 @@ DRAGON_DEFS = """<defs id="dragon-defs">
     <stop offset="45%" stop-color="#ef4444"/>
     <stop offset="100%" stop-color="#7f1d1d"/>
   </radialGradient>
+  <radialGradient id="eyeGold" cx="50%" cy="50%" r="50%">
+    <stop offset="0%" stop-color="#ffffff"/>
+    <stop offset="40%" stop-color="#fde047"/>
+    <stop offset="85%" stop-color="#ea580c"/>
+    <stop offset="100%" stop-color="#7c2d12"/>
+  </radialGradient>
 </defs>"""
 
 
-# All dragon parts are drawn around local center (0, 0) facing East (+X).
-DRAGON_HEAD = """<g class="s s0">
+# ============================================================================
+# OPTION 1: Detailed Dark-Fantasy Winged Dragon
+# ============================================================================
+WINGED_HEAD = """<g class="s s0">
   <g transform="translate(8, 8)">
     <g class="d-rot d-rot-0">
-      <!-- Articulated Bat-like Dragon Wings with subtle wingbeat flap -->
       <g>
         <animateTransform attributeName="transform" type="scale" values="1,1; 1,0.72; 1,1" dur="0.52s" repeatCount="indefinite"/>
-        <!-- Upper / Left Wing (-Y) -->
         <path d="M 0,-4 C -3,-13 -9,-21 -15,-23 C -16,-17 -21,-16 -27,-14 C -23,-10 -22,-6 -26,-3.5 C -19,-5 -14,-3 -9,-2.5 Z" fill="url(#wingMembraneTop)" stroke="#ded39e" stroke-width="0.55" stroke-linejoin="round"/>
         <path d="M 0,-4 L -9,-16 L -15,-23" fill="none" stroke="url(#dragonGold)" stroke-width="1.45" stroke-linecap="round"/>
         <path d="M -9,-16 L -27,-14 M -9,-16 L -26,-3.5 M -5,-10 L -18,-6" fill="none" stroke="#9b8042" stroke-width="0.65" stroke-linecap="round" opacity="0.9"/>
         <polygon points="-9,-16 -5.5,-18.5 -7,-14" fill="#f7efd2" stroke="#544320" stroke-width="0.3"/>
 
-        <!-- Lower / Right Wing (+Y) -->
         <path d="M 0,4 C -3,13 -9,21 -15,23 C -16,17 -21,16 -27,14 C -23,10 -22,6 -26,3.5 C -19,5 -14,3 -9,2.5 Z" fill="url(#wingMembraneBot)" stroke="#ded39e" stroke-width="0.55" stroke-linejoin="round"/>
         <path d="M 0,4 L -9,16 L -15,23" fill="none" stroke="url(#dragonGold)" stroke-width="1.45" stroke-linecap="round"/>
         <path d="M -9,16 L -27,14 M -9,16 L -26,3.5 M -5,10 L -18,6" fill="none" stroke="#9b8042" stroke-width="0.65" stroke-linecap="round" opacity="0.9"/>
         <polygon points="-9,16 -5.5,18.5 -7,14" fill="#f7efd2" stroke="#544320" stroke-width="0.3"/>
       </g>
 
-      <!-- Armored Neck Base (rounded ball-joint overlap for seamless corner turns) -->
       <path d="M -11,-4.5 L -4,-5.5 L -4,5.5 L -11,4.5 C -14,2.5 -14,-2.5 -11,-4.5 Z" fill="url(#dragonScaleDark)" stroke="#9b8042" stroke-width="0.6"/>
       <path d="M -9.5,-3.2 L -6,-4.2 L -6,4.2 L -9.5,3.2 C -11.5,1.6 -11.5,-1.6 -9.5,-3.2 Z" fill="url(#dragonArmor)" stroke="#ded39e" stroke-width="0.35"/>
 
-      <!-- Forward Dragonfire Breath Stream (+X) -->
       <g transform="translate(11.5, 0)">
         <path d="M 0,-1.4 Q 5,-4.2 12,-1.2 Q 16,0 12,1.2 Q 5,4.2 0,1.4 Z" fill="url(#fireGrad)" opacity="0.95">
           <animate attributeName="d" values="M 0,-1.3 Q 5,-3.6 11,-1.0 Q 15,0 11,1.0 Q 5,3.6 0,1.3 Z; M 0,-1.8 Q 7,-5.2 15,-1.5 Q 19,0 15,1.5 Q 7,5.2 0,1.8 Z; M 0,-1.3 Q 5,-3.6 11,-1.0 Q 15,0 11,1.0 Q 5,3.6 0,1.3 Z" dur="0.45s" repeatCount="indefinite"/>
@@ -168,29 +176,21 @@ DRAGON_HEAD = """<g class="s s0">
         </ellipse>
       </g>
 
-      <!-- Sculpted Dragon Skull, Jaw & Cheek Horns -->
       <path d="M -6,-5 C -2,-6.8 3,-6 7,-4 L 12.5,-2.2 C 13.8,-1.5 14,-0.5 13.5,0 C 14,0.5 13.8,1.5 12.5,2.2 L 7,4 C 3,6 -2,6.8 -6,5 C -7.5,2.5 -7.5,-2.5 -6,-5 Z" fill="url(#dragonArmor)" stroke="#0d1117" stroke-width="0.7"/>
-      <!-- Cheek Spikes & Jaw Armor -->
       <path d="M -3,-5.4 L -7,-8.2 L -5,-3.8 Z" fill="url(#dragonGold)" stroke="#544320" stroke-width="0.4"/>
       <path d="M -3,5.4 L -7,8.2 L -5,3.8 Z" fill="url(#dragonGold)" stroke="#544320" stroke-width="0.4"/>
 
-      <!-- Snout Plate & Nasal Ridge -->
       <path d="M 3,-3.2 L 12,-1.8 C 13.2,-1.1 13.2,1.1 12,1.8 L 3,3.2 C 4.5,1.2 4.5,-1.2 3,-3.2 Z" fill="url(#dragonScaleDark)" stroke="#9b8042" stroke-width="0.5"/>
-      <!-- Nasal Horn -->
       <polygon points="8.5,-0.9 13.5,0 8.5,0.9" fill="url(#dragonGold)" stroke="#544320" stroke-width="0.35"/>
-      <!-- Nostrils -->
       <circle cx="10.8" cy="-1.2" r="0.45" fill="#f97316"/>
       <circle cx="10.8" cy="1.2" r="0.45" fill="#f97316"/>
 
-      <!-- Swept-back Ridged Antler Horns -->
       <path d="M -1,-3.8 C -5,-7.5 -10,-9.5 -16,-7.5 C -11,-7 -6,-5 -3,-2.5 Z" fill="url(#dragonGold)" stroke="#544320" stroke-width="0.5"/>
       <path d="M -1,3.8 C -5,7.5 -10,9.5 -16,7.5 C -11,7 -6,5 -3,2.5 Z" fill="url(#dragonGold)" stroke="#544320" stroke-width="0.5"/>
 
-      <!-- Central Golden Skull Crest Spines -->
       <polygon points="-7,0 -3.5,-1.6 -2,0 -3.5,1.6" fill="#ded39e" stroke="#544320" stroke-width="0.35"/>
       <polygon points="-2,0 2.5,-1.5 4.2,0 2.5,1.5" fill="#f7efd2" stroke="#544320" stroke-width="0.35"/>
 
-      <!-- Fierce Armored Brow Ridges & Glowing Ruby-Ember Slit Eyes -->
       <path d="M 0,-3.8 L 5.2,-2.7 L 4,-4.4 Z" fill="#ded39e" stroke="#0d1117" stroke-width="0.35"/>
       <path d="M 0,3.8 L 5.2,2.7 L 4,4.4 Z" fill="#ded39e" stroke="#0d1117" stroke-width="0.35"/>
       <ellipse cx="2.5" cy="-2.7" rx="1.6" ry="0.95" transform="rotate(-12 2.5 -2.7)" fill="url(#eyeEmber)">
@@ -205,47 +205,158 @@ DRAGON_HEAD = """<g class="s s0">
   </g>
 </g>"""
 
-DRAGON_BODY_1 = """<g class="s s1">
+WINGED_BODY_1 = """<g class="s s1">
   <g transform="translate(8, 8)">
     <g class="d-rot d-rot-1">
-      <!-- Muscular Armored Torso & Lateral Clawed Accents -->
       <path d="M -9,-5.2 L -1,-6.4 L 7,-5.5 C 12.5,-3 12.5,3 7,5.5 L -1,6.4 L -9,5.2 L -11.5,0 Z" fill="url(#dragonScaleDark)" stroke="#9b8042" stroke-width="0.65"/>
       <path d="M -6,-4 L 0,-5 L 6,-4 L 8,0 L 6,4 L 0,5 L -6,4 Z" fill="url(#dragonArmor)" stroke="#ded39e" stroke-width="0.4"/>
-      <!-- Dorsal Spine Plates -->
       <polygon points="-8,0 -4,-2.2 -1,0 -4,2.2" fill="url(#dragonGold)" stroke="#544320" stroke-width="0.35"/>
       <polygon points="-1,0 3.5,-2.2 7,0 3.5,2.2" fill="url(#dragonGold)" stroke="#544320" stroke-width="0.35"/>
-      <!-- Side Armor Spikes -->
       <polygon points="-2,-6 1,-8.5 3,-5.5" fill="#ded39e" stroke="#544320" stroke-width="0.35"/>
       <polygon points="-2,6 1,8.5 3,5.5" fill="#ded39e" stroke="#544320" stroke-width="0.35"/>
     </g>
   </g>
 </g>"""
 
-DRAGON_BODY_2 = """<g class="s s2">
+WINGED_BODY_2 = """<g class="s s2">
   <g transform="translate(8, 8)">
     <g class="d-rot d-rot-2">
-      <!-- Tapered Lower Body / Mid-Tail Armor -->
       <path d="M -9,-3.8 L 0,-5 L 8.5,-4.4 L 10.5,0 L 8.5,4.4 L 0,5 L -9,3.8 L -11,0 Z" fill="url(#dragonScaleDark)" stroke="#9b8042" stroke-width="0.6"/>
       <path d="M -6,-2.6 L 1,-3.6 L 6.5,-3 L 8,0 L 6.5,3 L 1,3.6 L -6,2.6 Z" fill="url(#dragonArmor)" stroke="#9b8042" stroke-width="0.35"/>
-      <!-- Dorsal Spines -->
       <polygon points="-7,0 -3,-1.7 0,0 -3,1.7" fill="url(#dragonGold)" stroke="#544320" stroke-width="0.35"/>
       <polygon points="0,0 4,-1.8 7,0 4,1.8" fill="url(#dragonGold)" stroke="#544320" stroke-width="0.35"/>
     </g>
   </g>
 </g>"""
 
-DRAGON_TAIL_3 = """<g class="s s3">
+WINGED_TAIL_3 = """<g class="s s3">
   <g transform="translate(8, 8)">
     <g class="d-rot d-rot-3">
-      <!-- Whip Tail & Barbed Golden Spear Tip (-X) -->
       <path d="M 10.5,0 L 7,-3.6 L -3,-1.6 L -3,1.6 L 7,3.6 Z" fill="url(#dragonScaleDark)" stroke="#9b8042" stroke-width="0.55"/>
       <path d="M 8,0 L 5,-2.2 L -2,-0.9 L -2,0.9 L 5,2.2 Z" fill="url(#dragonArmor)"/>
-      <!-- Barbed Spade Tail Fin -->
       <path d="M -1,0 L -6,-5.2 L -4,-1.6 L -14.5,0 L -4,1.6 L -6,5.2 Z" fill="url(#dragonGold)" stroke="#0d1117" stroke-width="0.55" stroke-linejoin="round"/>
       <polygon points="-4,0 -7.5,-1.5 -12.5,0 -7.5,1.5" fill="#f7efd2" opacity="0.85"/>
     </g>
   </g>
 </g>"""
+
+
+# ============================================================================
+# OPTION 2: Eastern / Shenron Celestial Serpent Dragon
+# ============================================================================
+EASTERN_HEAD = """<g class="s s0">
+  <g transform="translate(8, 8)">
+    <g class="d-rot d-rot-0">
+      <!-- Golden Flame Breath Ahead (+X) -->
+      <g transform="translate(13, 0)">
+        <path d="M 0,-1.1 Q 4.5,-3.2 10.5,-0.9 Q 13.5,0 10.5,0.9 Q 4.5,3.2 0,1.1 Z" fill="url(#fireGrad)" opacity="0.92">
+          <animate attributeName="d" values="M 0,-1.0 Q 4,-2.8 9.5,-0.8 Q 12.5,0 9.5,0.8 Q 4,2.8 0,1.0 Z; M 0,-1.4 Q 6,-4.0 13,-1.2 Q 16.5,0 13,1.2 Q 6,4.0 0,1.4 Z; M 0,-1.0 Q 4,-2.8 9.5,-0.8 Q 12.5,0 9.5,0.8 Q 4,2.8 0,1.0 Z" dur="0.5s" repeatCount="indefinite"/>
+        </path>
+        <ellipse cx="3.2" cy="0" rx="2.6" ry="0.7" fill="#ffffff" opacity="0.9"/>
+      </g>
+
+      <!-- Flowing Imperial Mane Collar around Neck (-13..-3) -->
+      <path d="M -3,-5.5 C -7,-9.5 -13,-10.5 -17,-8.5 C -14,-6.5 -15,-4.5 -18,-3.5 C -13.5,-2 -13.5,2 -18,3.5 C -15,4.5 -14,6.5 -17,8.5 C -13,10.5 -7,9.5 -3,5.5 Z" fill="url(#maneGrad)" stroke="#544320" stroke-width="0.55" stroke-linejoin="round"/>
+      <!-- Inner Neck Scales (ball-joint rounded for smooth corner bends) -->
+      <path d="M -11,-4.2 L -4,-5 L -4,5 L -11,4.2 C -14,2 -14,-2 -11,-4.2 Z" fill="url(#dragonScaleDark)" stroke="#9b8042" stroke-width="0.55"/>
+
+      <!-- Branching Stag / Antler Dragon Horns (Left -Y and Right +Y) -->
+      <path d="M -2,-4 C -6,-8.5 -12,-11.5 -19,-10.5 C -15,-9 -12,-7.5 -10,-6 L -14.5,-13.5 C -11.5,-11.5 -8.5,-9.5 -7,-7 L -10,-12.5 C -7.5,-10 -5.5,-7 -3,-3.5 Z" fill="url(#dragonGold)" stroke="#0d1117" stroke-width="0.45" stroke-linejoin="round"/>
+      <path d="M -2,4 C -6,8.5 -12,11.5 -19,10.5 C -15,9 -12,7.5 -10,6 L -14.5,13.5 C -11.5,11.5 -8.5,9.5 -7,7 L -10,12.5 C -7.5,10 -5.5,7 -3,3.5 Z" fill="url(#dragonGold)" stroke="#0d1117" stroke-width="0.45" stroke-linejoin="round"/>
+
+      <!-- Sculpted Serpent Dragon Skull & Elongated Whiskered Snout -->
+      <path d="M -6.5,-5 C -2.5,-6.5 2,-5.5 6,-3.6 L 13,-2.5 C 15,-2.0 15.2,-0.6 14.2,0 C 15.2,0.6 15,2.0 13,2.5 L 6,3.6 C 2,5.5 -2.5,6.5 -6.5,5 C -8,2.2 -8,-2.2 -6.5,-5 Z" fill="url(#dragonArmor)" stroke="#0d1117" stroke-width="0.65"/>
+      <!-- Snout Bridge & Flared Nostril Tips -->
+      <path d="M 4,-3 L 12.8,-2.2 C 14.3,-1.2 14.3,1.2 12.8,2.2 L 4,3 C 5.5,1.2 5.5,-1.2 4,-3 Z" fill="url(#dragonScaleDark)" stroke="#ded39e" stroke-width="0.45"/>
+      <!-- Snout Bulb & Nostrils -->
+      <ellipse cx="12.6" cy="-1.2" rx="1.1" ry="0.65" fill="#9b8042" stroke="#0d1117" stroke-width="0.35"/>
+      <ellipse cx="12.6" cy="1.2" rx="1.1" ry="0.65" fill="#9b8042" stroke="#0d1117" stroke-width="0.35"/>
+      <circle cx="12.8" cy="-1.2" r="0.35" fill="#0d1117"/>
+      <circle cx="12.8" cy="1.2" r="0.35" fill="#0d1117"/>
+
+      <!-- Cheek & Jaw Mane Tuft Spikes -->
+      <path d="M -3,-5.4 L -8,-8.8 L -6,-3.8 Z" fill="url(#dragonGold)" stroke="#544320" stroke-width="0.4"/>
+      <path d="M -3,5.4 L -8,8.8 L -6,3.8 Z" fill="url(#dragonGold)" stroke="#544320" stroke-width="0.4"/>
+
+      <!-- Long Flowing Celestial Dragon Whiskers / Barbels (gently waving) -->
+      <path d="M 11.5,-2.3 C 8,-7.5 1,-6 -5,-12 C -9,-15.5 -14,-16 -19,-14" fill="none" stroke="#f7efd2" stroke-width="0.9" stroke-linecap="round">
+        <animate attributeName="d" values="M 11.5,-2.3 C 8,-7.5 1,-6 -5,-12 C -9,-15.5 -14,-16 -19,-14; M 11.5,-2.3 C 8,-6.5 2,-8 -4,-13.5 C -9,-17 -14,-14.5 -20,-16; M 11.5,-2.3 C 8,-7.5 1,-6 -5,-12 C -9,-15.5 -14,-16 -19,-14" dur="1.1s" repeatCount="indefinite"/>
+      </path>
+      <path d="M 11.5,2.3 C 8,7.5 1,6 -5,12 C -9,15.5 -14,16 -19,14" fill="none" stroke="#f7efd2" stroke-width="0.9" stroke-linecap="round">
+        <animate attributeName="d" values="M 11.5,2.3 C 8,7.5 1,6 -5,12 C -9,15.5 -14,16 -19,14; M 11.5,2.3 C 8,6.5 2,8 -4,13.5 C -9,17 -14,14.5 -20,16; M 11.5,2.3 C 8,7.5 1,6 -5,12 C -9,15.5 -14,16 -19,14" dur="1.1s" repeatCount="indefinite"/>
+      </path>
+
+      <!-- Dorsal Golden Mane Ridge along Skull -->
+      <polygon points="-7.5,0 -3.5,-1.6 -1.5,0 -3.5,1.6" fill="#ded39e" stroke="#544320" stroke-width="0.35"/>
+      <polygon points="-1.5,0 3,-1.4 5,0 3,1.4" fill="#f7efd2" stroke="#544320" stroke-width="0.35"/>
+
+      <!-- Sculpted Golden Brow Ridges & Glowing Golden-Amber Dragon Eyes -->
+      <path d="M -0.5,-4 L 5.5,-2.8 L 4,-4.6 Z" fill="#f7efd2" stroke="#0d1117" stroke-width="0.35"/>
+      <path d="M -0.5,4 L 5.5,2.8 L 4,4.6 Z" fill="#f7efd2" stroke="#0d1117" stroke-width="0.35"/>
+      <ellipse cx="2.5" cy="-2.7" rx="1.65" ry="0.95" transform="rotate(-10 2.5 -2.7)" fill="url(#eyeGold)">
+        <animate attributeName="opacity" values="0.88;1;0.88" dur="1.1s" repeatCount="indefinite"/>
+      </ellipse>
+      <ellipse cx="2.5" cy="2.7" rx="1.65" ry="0.95" transform="rotate(10 2.5 2.7)" fill="url(#eyeGold)">
+        <animate attributeName="opacity" values="0.88;1;0.88" dur="1.1s" repeatCount="indefinite"/>
+      </ellipse>
+      <line x1="1.9" y1="-2.7" x2="3.2" y2="-2.7" stroke="#0d1117" stroke-width="0.55" stroke-linecap="round"/>
+      <line x1="1.9" y1="2.7" x2="3.2" y2="2.7" stroke="#0d1117" stroke-width="0.55" stroke-linecap="round"/>
+    </g>
+  </g>
+</g>"""
+
+EASTERN_BODY_1 = """<g class="s s1">
+  <g transform="translate(8, 8)">
+    <g class="d-rot d-rot-1">
+      <!-- Eastern Forelimbs with Golden Claws -->
+      <path d="M 1,-4.5 C 2,-8.5 5,-11.5 8.5,-11.5 L 10,-12.8 M 8.5,-11.5 L 10.8,-10.8 M 8.5,-11.5 L 9.5,-9.3" fill="none" stroke="#ded39e" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M 1,4.5 C 2,8.5 5,11.5 8.5,11.5 L 10,12.8 M 8.5,11.5 L 10.8,10.8 M 8.5,11.5 L 9.5,9.3" fill="none" stroke="#ded39e" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/>
+      <!-- Sinuous Scaled Serpent Body -->
+      <path d="M -10,-4.2 C -5,-5.4 3,-5.4 8,-4.5 C 12.2,-2.4 12.2,2.4 8,4.5 C 3,5.4 -5,5.4 -10,4.2 C -12.5,2 -12.5,-2 -10,-4.2 Z" fill="url(#dragonScaleDark)" stroke="#9b8042" stroke-width="0.6"/>
+      <!-- Overlapping Golden Scale Plates -->
+      <path d="M -7,-3 C -2,-4 3,-4 7,-3 C 9,-1.5 9,1.5 7,3 C 3,4 -2,4 -7,3 Z" fill="url(#dragonArmor)" stroke="#ded39e" stroke-width="0.35"/>
+      <path d="M -3,-3.6 C -1,-1.2 -1,1.2 -3,3.6 M 2,-3.6 C 4,-1.2 4,1.2 2,3.6" fill="none" stroke="#ded39e" stroke-width="0.45" opacity="0.75"/>
+      <!-- Undulating Golden Dorsal Mane Fin -->
+      <path d="M -9,0 Q -4.5,-2.3 0,0 Q 4.5,2.3 8.5,0 Q 4.5,-2.3 0,0 Q -4.5,2.3 -9,0 Z" fill="url(#dragonGold)" stroke="#544320" stroke-width="0.35"/>
+    </g>
+  </g>
+</g>"""
+
+EASTERN_BODY_2 = """<g class="s s2">
+  <g transform="translate(8, 8)">
+    <g class="d-rot d-rot-2">
+      <!-- Hind Claws & Wind Wisps -->
+      <path d="M -1,-3.6 C -3,-7.2 -6,-9.8 -9.5,-9.5 L -11,-10.8 M -9.5,-9.5 L -11.5,-8.8 M -9.5,-9.5 L -10.5,-7.5" fill="none" stroke="#ded39e" stroke-width="1.0" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M -1,3.6 C -3,7.2 -6,9.8 -9.5,9.5 L -11,10.8 M -9.5,9.5 L -11.5,8.8 M -9.5,9.5 L -10.5,7.5" fill="none" stroke="#ded39e" stroke-width="1.0" stroke-linecap="round" stroke-linejoin="round"/>
+      <!-- Tapered Scaled Serpent Body -->
+      <path d="M -10,-3.2 C -5,-4.4 3,-4.6 8.5,-3.8 C 12.2,-2 12.2,2 8.5,3.8 C 3,4.6 -5,4.4 -10,3.2 C -12,1.6 -12,-1.6 -10,-3.2 Z" fill="url(#dragonScaleDark)" stroke="#9b8042" stroke-width="0.55"/>
+      <path d="M -7,-2.2 C -2,-3.2 3,-3.2 7,-2.4 C 8.5,-1 8.5,1 7,2.4 C 3,3.2 -2,3.2 -7,2.2 Z" fill="url(#dragonArmor)" stroke="#9b8042" stroke-width="0.35"/>
+      <path d="M -2,-2.8 C 0,-0.9 0,0.9 -2,2.8 M 3,-2.8 C 5,-0.9 5,0.9 3,2.8" fill="none" stroke="#ded39e" stroke-width="0.4" opacity="0.75"/>
+      <!-- Dorsal Mane Crest -->
+      <polygon points="-8,0 -3.5,-1.6 0,0 -3.5,1.6" fill="url(#dragonGold)" stroke="#544320" stroke-width="0.35"/>
+      <polygon points="0,0 4.5,-1.7 8,0 4.5,1.7" fill="url(#dragonGold)" stroke="#544320" stroke-width="0.35"/>
+    </g>
+  </g>
+</g>"""
+
+EASTERN_TAIL_3 = """<g class="s s3">
+  <g transform="translate(8, 8)">
+    <g class="d-rot d-rot-3">
+      <!-- Tapered Serpent Tail Shaft -->
+      <path d="M 10.5,0 C 10.5,-1.8 8,-3.2 5.5,-3.0 L -3,-1.2 L -3,1.2 L 5.5,3.0 C 8,3.2 10.5,1.8 10.5,0 Z" fill="url(#dragonScaleDark)" stroke="#9b8042" stroke-width="0.5"/>
+      <path d="M 8,0 L 5.5,-1.8 L -2,-0.7 L -2,0.7 L 5.5,1.8 Z" fill="url(#dragonArmor)"/>
+      <!-- Flaming Imperial Golden Tail Tuft (-X) -->
+      <path d="M -1.5,0 C -5,-4.5 -9,-6.8 -14,-5.5 C -11,-3 -13,-2 -18.5,0 C -13,2 -11,3 -14,5.5 C -9,6.8 -5,4.5 -1.5,0 Z" fill="url(#maneGrad)" stroke="#0d1117" stroke-width="0.5" stroke-linejoin="round"/>
+      <path d="M -2.5,0 C -5.5,-2.5 -8.5,-3.5 -12,-2.6 C -9.5,-1 -11,-0.5 -15,0 C -11,0.5 -9.5,1 -12,2.6 C -8.5,3.5 -5.5,2.5 -2.5,0 Z" fill="#f7efd2" opacity="0.88"/>
+    </g>
+  </g>
+</g>"""
+
+
+STYLES = {
+    "winged": (WINGED_HEAD, WINGED_BODY_1, WINGED_BODY_2, WINGED_TAIL_3),
+    "eastern": (EASTERN_HEAD, EASTERN_BODY_1, EASTERN_BODY_2, EASTERN_TAIL_3),
+}
 
 
 def remove_balanced_g(svg: str, class_attr: str) -> str:
@@ -262,7 +373,6 @@ def remove_balanced_g(svg: str, class_attr: str) -> str:
             if next_close == -1:
                 return svg
             if next_open != -1 and next_open < next_close:
-                # Ensure <g ...> is an element tag, not <grad...
                 after = svg[next_open + 2 : next_open + 3]
                 if after in (" ", ">", "\n", "\t"):
                     depth += 1
@@ -273,7 +383,7 @@ def remove_balanced_g(svg: str, class_attr: str) -> str:
         svg = svg[:start] + svg[idx:]
 
 
-def transform_to_dragon(svg_path: str):
+def transform_to_dragon(svg_path: str, style: str = ACTIVE_STYLE):
     with open(svg_path, "r", encoding="utf-8") as f:
         svg = f.read()
 
@@ -325,8 +435,9 @@ def transform_to_dragon(svg_path: str):
 
     svg = svg.replace("</style>", dragon_css + "\n</style>", 1)
 
-    # 6. Append articulated dragon segments in painter's order: tail -> mid -> torso -> winged head on top!
-    dragon_body = f"{DRAGON_TAIL_3}{DRAGON_BODY_2}{DRAGON_BODY_1}{DRAGON_HEAD}"
+    # 6. Append articulated dragon segments in painter's order: tail -> mid -> torso -> head on top
+    head, body1, body2, tail3 = STYLES[style]
+    dragon_body = f"{tail3}{body2}{body1}{head}"
     svg = svg.replace("</svg>", f"{dragon_body}</svg>", 1)
 
     # 7. Validate XML before writing
@@ -338,7 +449,7 @@ def transform_to_dragon(svg_path: str):
 
     with open(svg_path, "w", encoding="utf-8") as f:
         f.write(svg)
-    print(f"Transformed {svg_path} into Dark-Fantasy Winged Dragon with directional turning!")
+    print(f"Transformed {svg_path} using '{style}' dragon style with directional turning!")
 
 
 if __name__ == "__main__":
