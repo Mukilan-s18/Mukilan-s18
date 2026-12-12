@@ -1,0 +1,51 @@
+name: Daily Check-in Log
+
+on:
+  schedule:
+    - cron: "30 4 13-16 12 *" # 10:00 AM IST (04:30 UTC) on Dec 13-16
+  workflow_dispatch:
+
+jobs:
+  checkin:
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Append Daily Check-in and Push
+        run: |
+          TODAY=$(TZ="Asia/Kolkata" date +%Y-%m-%d)
+          NOW_IST=$(TZ="Asia/Kolkata" date "+%Y-%m-%d %H:%M:%S +0530")
+
+          if [[ "$TODAY" < "2026-12-13" || "$TODAY" > "2026-12-16" ]]; then
+            echo "Outside Dec 13-16, 2026 window ($TODAY). Skipping."
+            exit 0
+          fi
+
+          NOTES=(
+            "Daily check-in and repository maintenance."
+            "Profile metrics sync and daily heartbeat."
+            "Routine workspace check-in and log update."
+            "Automated daily activity log entry."
+          )
+          NOTE="${NOTES[$((RANDOM % ${#NOTES[@]}))]}"
+
+          if [ ! -f activity-log.md ]; then
+            printf "# Daily Activity Log\n\n" > activity-log.md
+          fi
+
+          printf -- "- **%s** (%s): %s\n" "$TODAY" "$NOW_IST" "$NOTE" >> activity-log.md
+
+          git config --local user.name "Mukilan-s18"
+          git config --local user.email "mukilan.s.2024.aiml@rajalakshmi.edu.in"
+          git add activity-log.md
+          git commit -m "chore: daily check-in for $TODAY"
+
+          git pull --rebase origin main
+          git push origin main || (git pull --rebase origin main && git push origin main)
